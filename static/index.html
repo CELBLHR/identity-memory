@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>人物身份记忆 · Demo</title>
+<style>
+  :root{--bg:#f6f7f9;--surface:#fff;--line:#e5e7eb;--text:#111827;--text2:#4b5563;--text3:#9ca3af;--accent:#111827}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:13px/1.6 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  .app{display:flex;height:100vh}
+  .side{width:320px;flex:0 0 320px;background:var(--surface);border-right:1px solid var(--line);padding:14px;overflow:auto}
+  .side h2{font-size:13px;margin:0 0 10px}
+  .field{display:flex;flex-direction:column;gap:4px;margin-bottom:8px}
+  .field label{font-size:11px;color:var(--text3)}
+  input[type=text],select{border:1px solid var(--line);border-radius:8px;padding:7px 9px;font:12.5px inherit;outline:none}
+  input[type=file]{font-size:11px}
+  .btn{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:6px 11px;font-size:12px;cursor:pointer}
+  .btn:hover{background:#f3f4f6}
+  .btn.dark{background:var(--accent);border-color:var(--accent);color:#fff}
+  .people{margin-top:12px}
+  .person{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #f1f2f4;font-size:12px}
+  .person .n{font-weight:600}
+  .person .r{color:var(--text3);font-size:11px}
+  .person .x{margin-left:auto;color:#dc2626;cursor:pointer;font-size:11px}
+  .main{flex:1;display:flex;flex-direction:column;min-width:0}
+  .top{height:48px;border-bottom:1px solid var(--line);background:var(--surface);display:flex;align-items:center;padding:0 14px;gap:8px}
+  .top h1{font-size:14px;margin:0}
+  .top .hint{color:var(--text3);font-size:11.5px}
+  .chat{flex:1;overflow:auto;padding:14px 18px}
+  .msg{display:flex;gap:8px;margin-bottom:10px}
+  .msg.user{justify-content:flex-end}
+  .bubble{max-width:76%;padding:8px 11px;border-radius:10px;background:#fff;border:1px solid var(--line);white-space:pre-wrap}
+  .msg.user .bubble{background:#eff6ff;border-color:#dbeafe}
+  .meta{font-size:11px;color:var(--text3);margin-top:3px}
+  .chip{display:inline-block;border:1px solid var(--line);border-radius:20px;padding:0 7px;margin-right:4px;font-size:10.5px;color:var(--text2)}
+  .composer{border-top:1px solid var(--line);background:var(--surface);padding:10px 14px}
+  .preview{font-size:11px;color:var(--text3);margin-bottom:6px}
+  .row{display:flex;gap:8px;align-items:center}
+  textarea{flex:1;height:56px;resize:none;border:1px solid var(--line);border-radius:9px;padding:8px 10px;font:13px/1.6 inherit;outline:none}
+  img.thumb{max-width:120px;border-radius:8px;display:block;margin-top:4px;border:1px solid var(--line)}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <h2>人物注册</h2>
+    <div class="field"><label>称呼</label><input type="text" id="p-name" placeholder="妈妈 / 爸爸 / 老友"></div>
+    <div class="field"><label>关系（可选）</label><input type="text" id="p-relation" placeholder="母亲 / 父亲"></div>
+    <div class="field"><label>参考图（可多张）</label><input type="file" id="p-files" accept="image/*" multiple></div>
+    <button class="btn dark" id="p-save">注册人物</button>
+    <div class="people" id="people"></div>
+    <p class="hint" style="color:#9ca3af;font-size:11px;margin-top:14px">
+      编码器是占位实现（灰度缩略图），只用于跑通链路；生产环境替换为 ArcFace/InsightFace。
+    </p>
+  </aside>
+
+  <main class="main">
+    <div class="top">
+      <h1>人物身份记忆 Demo</h1>
+      <span class="hint">注册人物 → 发图 → 看识别结果是否注入回复</span>
+      <span style="flex:1"></span>
+      <button class="btn" id="reset">清空对话</button>
+    </div>
+    <div class="chat" id="chat"></div>
+    <div class="composer">
+      <div class="preview" id="preview"></div>
+      <div class="row">
+        <input type="file" id="c-image" accept="image/*" style="display:none">
+        <button class="btn" id="c-pick">图片</button>
+        <textarea id="c-text" placeholder="说点什么，或选一张图发出去"></textarea>
+        <button class="btn dark" id="c-send">发送</button>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+
+async function api(path, opts){
+  const resp = await fetch(path, opts || {});
+  const body = await resp.json();
+  if(!body.ok) throw new Error(body.error || ("HTTP " + resp.status));
+  return body.data;
+}
+
+function identityHtml(identity){
+  if(!identity) return "";
+  const top = identity.top || {};
+  const chips = [];
+  if(identity.identified) chips.push(`<span class="chip">认出：${top.name} · ${top.score}</span>`);
+  else if(top && top.name) chips.push(`<span class="chip">不确定（最像 ${top.name} · ${top.score}）</span>`);
+  else chips.push(`<span class="chip">未识别</span>`);
+  chips.push(`<span class="chip">阈值 ${identity.threshold}</span>`);
+  return `<div class="meta">${chips.join("")}</div>`;
+}
+
+function renderMessages(items){
+  const chat = $("#chat");
+  chat.innerHTML = (items || []).map(item => `
+    <div class="msg ${item.role}">
+      <div>
+        <div class="bubble">${escapeHtml(item.text)}</div>
+        ${item.role === "assistant" ? identityHtml((item.meta || {}).identity) : ""}
+      </div>
+    </div>`).join("") || '<div style="color:#9ca3af;font-size:12px">还没有对话，发一条试试。</div>';
+  chat.scrollTop = chat.scrollHeight;
+}
+
+function escapeHtml(text){
+  return String(text || "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+async function loadPeople(){
+  const people = await api("/api/people");
+  $("#people").innerHTML = people.map(person => `
+    <div class="person" data-id="${person.id}">
+      <span class="n">${escapeHtml(person.name)}</span>
+      <span class="r">${escapeHtml(person.relation || "")} · ${person.sample_count} 张</span>
+      <span class="x" data-del="${person.id}">删除</span>
+    </div>`).join("") || '<div style="color:#9ca3af;font-size:11px">还没有注册人物</div>';
+}
+
+async function loadHistory(){
+  renderMessages(await api("/api/history"));
+}
+
+$("#p-save").addEventListener("click", async () => {
+  const name = $("#p-name").value.trim();
+  const relation = $("#p-relation").value.trim();
+  const files = $("#p-files").files;
+  if(!name){ alert("请填写称呼"); return; }
+  if(!files.length){ alert("请选择参考图"); return; }
+  const form = new FormData();
+  form.append("name", name);
+  form.append("relation", relation);
+  for(const file of files) form.append("files", file);
+  try{
+    const data = await api("/api/register", {method:"POST", body: form});
+    alert(`已注册：${data.name}（${data.sample_count} 张参考图）`);
+    $("#p-name").value = ""; $("#p-relation").value = ""; $("#p-files").value = "";
+    await loadPeople();
+  }catch(err){ alert(err.message); }
+});
+
+$("#people").addEventListener("click", async e => {
+  const id = e.target.dataset.del;
+  if(!id) return;
+  await api("/api/people/" + id, {method:"DELETE"});
+  await loadPeople();
+});
+
+$("#c-pick").addEventListener("click", () => $("#c-image").click());
+$("#c-image").addEventListener("change", () => {
+  const file = $("#c-image").files[0];
+  $("#preview").innerHTML = file
+    ? `<span class="chip">已选图片：${escapeHtml(file.name)}</span>`
+    : "";
+});
+
+$("#c-send").addEventListener("click", sendChat);
+$("#c-text").addEventListener("keydown", e => {
+  if(e.key === "Enter" && !e.shiftKey){ e.preventDefault(); sendChat(); }
+});
+
+async function sendChat(){
+  const text = $("#c-text").value.trim();
+  const file = $("#c-image").files[0];
+  if(!text && !file){ return; }
+  const form = new FormData();
+  form.append("text", text);
+  if(file) form.append("image", file);
+  try{
+    const data = await api("/api/chat", {method:"POST", body: form});
+    $("#c-text").value = ""; $("#c-image").value = ""; $("#preview").innerHTML = "";
+    await loadHistory();
+  }catch(err){ alert(err.message); }
+}
+
+$("#reset").addEventListener("click", async () => {
+  await api("/api/reset", {method:"POST"});
+  await loadHistory();
+});
+
+loadPeople().catch(err => console.error(err));
+loadHistory().catch(err => console.error(err));
+</script>
+</body>
+</html>

@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>idmem</title>
+<style>
+  :root{--bg:#f6f7f9;--surface:#fff;--line:#e5e7eb;--text:#111827;--text2:#4b5563;--text3:#9ca3af;--active:#eff6ff}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.65 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  .app{display:flex;height:100vh}
+  .side{width:240px;flex:0 0 240px;background:var(--surface);border-right:1px solid var(--line);display:flex;flex-direction:column}
+  .side-head{height:52px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--line)}
+  .side-head .t{font-size:12px;color:var(--text3);flex:1}
+  .new{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:4px 9px;font-size:12px;cursor:pointer;color:var(--text2)}
+  .new:hover{background:#f3f4f6}
+  .sessions{flex:1;overflow:auto;padding:6px}
+  .item{padding:8px 10px;border-radius:8px;cursor:pointer;margin-bottom:2px;display:flex;align-items:center;gap:6px}
+  .item:hover{background:#f3f4f6}
+  .item.active{background:var(--active)}
+  .item .body{flex:1;min-width:0}
+  .item .title{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .item .meta{font-size:11px;color:var(--text3)}
+  .item .del{color:var(--text3);font-size:12px;opacity:0;padding:0 2px}
+  .item:hover .del{opacity:1}
+  .item .del:hover{color:#b91c1c}
+  .side-tip{font-size:11px;color:var(--text3);padding:8px 12px}
+  .main{flex:1;display:flex;flex-direction:column;min-width:0}
+  .top{height:52px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line);background:var(--surface)}
+  .top h1{font-size:13px;margin:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:50%}
+  .chip{border:1px solid var(--line);border-radius:20px;padding:1px 8px;font-size:11px;color:var(--text2);white-space:nowrap}
+  .chip.warn{border-color:#fde68a;background:#fffbeb;color:#92400e}
+  .spacer{flex:1}
+  .chat{flex:1;overflow:auto;padding:18px 16px}
+  .msg{display:flex;margin-bottom:12px}
+  .msg.user{justify-content:flex-end}
+  .bubble{max-width:78%;padding:9px 12px;border-radius:12px;background:var(--surface);border:1px solid var(--line);white-space:pre-wrap;word-break:break-word}
+  .bubble img.thumb{display:block;max-width:220px;max-height:220px;border-radius:8px;margin-top:6px;border:1px solid var(--line);cursor:pointer}
+  .msg.user .bubble{background:#eff6ff;border-color:#dbeafe}
+  .bubble.typing::after{content:"▍";color:#9ca3af;animation:blink 1s steps(2) infinite}
+  @keyframes blink{50%{opacity:0}}
+  .empty{color:var(--text3);font-size:13px;text-align:center;margin-top:60px;line-height:2}
+  .preview{display:none;gap:8px;align-items:center;padding:8px 12px 0;background:var(--surface)}
+  .preview.on{display:flex}
+  .preview img{height:44px;border-radius:6px;border:1px solid var(--line)}
+  .preview .name{font-size:12px;color:var(--text3);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .preview .x{cursor:pointer;color:var(--text3);padding:0 4px}
+  .composer{border-top:1px solid var(--line);background:var(--surface);padding:10px 12px;display:flex;gap:8px;align-items:flex-end}
+  .icon-btn{height:40px;width:40px;border:1px solid var(--line);border-radius:10px;background:var(--surface);cursor:pointer;font-size:16px;line-height:1}
+  .icon-btn:hover{background:#f3f4f6}
+  textarea{flex:1;height:56px;resize:none;border:1px solid var(--line);border-radius:10px;padding:9px 11px;font:14px/1.6 inherit;outline:none}
+  textarea:focus{border-color:#c7d2fe}
+  .send{height:40px;padding:0 16px;border:none;border-radius:10px;background:#111827;color:#fff;font-size:13px;cursor:pointer}
+  .send:disabled{opacity:.5;cursor:default}
+  .err{color:#b91c1c;font-size:12px;padding:0 16px 8px}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="side-head">
+      <span class="t">会话</span>
+      <button class="new" id="new">＋ 新对话</button>
+    </div>
+    <div class="sessions" id="sessions"></div>
+    <div class="side-tip">记录与图片都在本地</div>
+  </aside>
+
+  <main class="main">
+    <div class="top">
+      <h1 id="title">新对话</h1>
+      <span id="mode" class="chip">连接中…</span>
+      <span class="spacer"></span>
+    </div>
+    <div class="chat" id="chat"></div>
+    <div class="err" id="err"></div>
+    <div class="preview" id="preview">
+      <img id="preview-img" alt="">
+      <span class="name" id="preview-name"></span>
+      <span class="x" id="preview-x">×</span>
+    </div>
+    <div class="composer">
+      <button class="icon-btn" id="pick" title="发图片">🖼</button>
+      <input type="file" id="file" accept="image/*" style="display:none">
+      <textarea id="text" placeholder="说点什么…（Enter 发送，Shift+Enter 换行）"></textarea>
+      <button class="send" id="send">发送</button>
+    </div>
+  </main>
+</div>
+
+<script>
+const KEY = "idmem.session";
+let sessionId = localStorage.getItem(KEY) || "";
+let pendingFile = null;
+let pendingUrl = null;
+
+const $ = s => document.querySelector(s);
+
+async function api(path, opts){
+  const resp = await fetch(path, opts || {});
+  const body = await resp.json().catch(() => ({ok:false, error:"响应不是 JSON"}));
+  if(!body.ok) throw new Error(body.error || ("HTTP " + resp.status));
+  return body.data;
+}
+
+function esc(s){
+  return String(s||"").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function shortTime(ts){ return (ts || "").slice(5, 16); }
+function scrollBottom(){ const c = $("#chat"); c.scrollTop = c.scrollHeight; }
+function clearEmpty(){ const e = $("#chat .empty"); if(e) $("#chat").innerHTML = ""; }
+
+function mediaUrl(id){ return "/api/media/" + encodeURIComponent(id); }
+
+function appendBubble(role, text, mediaId){
+  clearEmpty();
+  const wrap = document.createElement("div");
+  wrap.className = "msg " + (role === "user" ? "user" : "assistant");
+  const bubble = document.createElement("div");
+  bubble.className = "bubble";
+  if(text) bubble.textContent = text;
+  if(mediaId){
+    const img = document.createElement("img");
+    img.className = "thumb";
+    img.src = mediaUrl(mediaId);
+    img.dataset.media = mediaId;
+    img.title = "点击删除这张图";
+    img.alt = "图片";
+    bubble.appendChild(img);
+  }
+  wrap.appendChild(bubble);
+  $("#chat").appendChild(wrap);
+  scrollBottom();
+  return bubble;
+}
+
+function renderMessages(items){
+  const chat = $("#chat");
+  if(!items || !items.length){
+    chat.innerHTML = '<div class="empty">还没有对话。<br>说句话、或者发张照片试试。</div>';
+    return;
+  }
+  chat.innerHTML = items.map(m => {
+    const meta = m.meta || {};
+    const img = meta.media_id
+      ? `<img class="thumb" data-media="${meta.media_id}" title="点击删除这张图" src="${mediaUrl(meta.media_id)}" alt="图片">`
+      : "";
+    return `<div class="msg ${m.role === "user" ? "user" : "assistant"}">
+      <div class="bubble">${esc(m.text)}${img}</div>
+    </div>`;
+  }).join("");
+  scrollBottom();
+}
+
+function renderSessions(items){
+  const box = $("#sessions");
+  if(!items || !items.length){
+    box.innerHTML = '<div class="side-tip">还没有会话</div>';
+    return;
+  }
+  box.innerHTML = items.map(s => `
+    <div class="item ${s.id === sessionId ? "active" : ""}" data-id="${s.id}">
+      <div class="body">
+        <div class="title">${esc(s.title || "新对话")}</div>
+        <div class="meta">${s.message_count} 条 · ${shortTime(s.updated_at)}</div>
+      </div>
+      <span class="del" data-del="${s.id}" title="删除">×</span>
+    </div>`).join("");
+}
+
+async function loadMode(){
+  try{
+    const h = await api("/api/health");
+    const el = $("#mode");
+    if(h.llm === "mock"){ el.textContent = "mock · 未配置 key"; el.className = "chip warn"; }
+    else{ el.textContent = h.llm + " · " + h.model; el.className = "chip"; }
+  }catch(e){
+    $("#mode").textContent = "离线"; $("#mode").className = "chip warn";
+  }
+}
+
+async function loadSessions(){
+  try{ renderSessions(await api("/api/sessions")); }
+  catch(e){ renderSessions([]); }
+}
+
+async function loadHistory(){
+  if(!sessionId){ renderMessages([]); $("#title").textContent = "新对话"; return; }
+  try{
+    const items = await api("/api/history?session_id=" + encodeURIComponent(sessionId));
+    renderMessages(items);
+    const cur = items.find(m => m.role === "user" && (m.text || "").trim());
+    $("#title").textContent = cur ? cur.text.slice(0, 20) : "照片";
+  }catch(e){
+    // 会话在库里已经不存在（比如换了数据库），就把本地指针清掉，别一直 404
+    if(String(e.message).indexOf("会话不存在") >= 0){
+      sessionId = "";
+      localStorage.removeItem(KEY);
+      $("#title").textContent = "新对话";
+    }
+    renderMessages([]);
+  }
+}
+
+async function openSession(id){
+  sessionId = id;
+  localStorage.setItem(KEY, id);
+  await loadHistory();
+  await loadSessions();
+}
+
+async function newChat(){
+  sessionId = "";
+  localStorage.removeItem(KEY);
+  renderMessages([]);
+  $("#title").textContent = "新对话";
+  await loadSessions();
+  $("#text").focus();
+}
+
+function setPending(file){
+  if(pendingUrl) URL.revokeObjectURL(pendingUrl);
+  pendingFile = file;
+  pendingUrl = file ? URL.createObjectURL(file) : null;
+  const box = $("#preview");
+  if(file){
+    $("#preview-img").src = pendingUrl;
+    $("#preview-name").textContent = file.name + " · " + Math.round(file.size/1024) + " KB";
+    box.classList.add("on");
+  }else{
+    box.classList.remove("on");
+  }
+}
+
+async function uploadFile(file){
+  const form = new FormData();
+  form.append("file", file);
+  const resp = await fetch("/api/media", {method: "POST", body: form});
+  const body = await resp.json().catch(() => ({ok:false, error:"上传失败"}));
+  if(!body.ok) throw new Error(body.error || "上传失败");
+  return body.data.media_id;
+}
+
+let sending = false;
+
+async function send(){
+  if(sending) return;                 // 在飞锁：第一行就挡住，别等到 await 之后
+  const box = $("#text");
+  const text = box.value.trim();
+  const file = pendingFile;
+  if(!text && !file) return;
+
+  sending = true;
+  const btn = $("#send");
+  btn.disabled = true; btn.textContent = "…";
+  $("#err").textContent = "";
+  let bubble = null;
+
+  try{
+    let mediaId = null;
+    if(file){
+      mediaId = await uploadFile(file);
+      setPending(null);
+      $("#file").value = "";
+    }
+
+    appendBubble("user", text, mediaId);
+    box.value = "";
+    bubble = appendBubble("assistant", "");
+    bubble.classList.add("typing");
+
+    const resp = await fetch("/api/chat/stream", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({text, session_id: sessionId || null, media_id: mediaId}),
+    });
+    if(!resp.ok){
+      const body = await resp.json().catch(() => ({error: "HTTP " + resp.status}));
+      throw new Error(body.error || ("HTTP " + resp.status));
+    }
+
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let buffer = "";
+
+    while(true){
+      const {done, value} = await reader.read();
+      if(done) break;
+      buffer += decoder.decode(value, {stream: true});
+      let cut;
+      while((cut = buffer.indexOf("\n\n")) >= 0){
+        const frame = buffer.slice(0, cut);
+        buffer = buffer.slice(cut + 2);
+        const line = frame.split("\n").find(l => l.startsWith("data:"));
+        if(!line) continue;
+        const payload = JSON.parse(line.slice(5).trim());
+        if(payload.error) throw new Error(payload.error);
+        if(payload.delta){
+          bubble.textContent += payload.delta;
+          scrollBottom();
+        }
+        if(payload.done){
+          sessionId = payload.session_id;
+          localStorage.setItem(KEY, sessionId);
+        }
+      }
+    }
+    bubble.classList.remove("typing");
+    $("#title").textContent = (text || "照片").slice(0, 20);
+    await loadSessions();
+  }catch(e){
+    if(bubble){
+      bubble.classList.remove("typing");
+      if(!bubble.textContent) bubble.closest(".msg").remove();
+    }
+    $("#err").textContent = e.message;
+  }finally{
+    sending = false;
+    btn.disabled = false; btn.textContent = "发送"; box.focus();
+  }
+}
+
+$("#pick").addEventListener("click", () => $("#file").click());
+$("#file").addEventListener("change", e => setPending(e.target.files[0] || null));
+$("#preview-x").addEventListener("click", () => { setPending(null); $("#file").value = ""; });
+
+$("#sessions").addEventListener("click", async e => {
+  const del = e.target.dataset.del;
+  if(del){
+    e.stopPropagation();
+    if(!confirm("删除这个会话？消息会一起删掉。")) return;
+    try{ await api("/api/sessions/" + del, {method: "DELETE"}); }catch(err){}
+    if(del === sessionId){
+      sessionId = ""; localStorage.removeItem(KEY);
+      renderMessages([]); $("#title").textContent = "新对话";
+    }
+    await loadSessions();
+    return;
+  }
+  const item = e.target.closest(".item");
+  if(item) await openSession(item.dataset.id);
+});
+
+$("#chat").addEventListener("click", async e => {
+  const mediaId = e.target.dataset && e.target.dataset.media;
+  if(!mediaId) return;
+  if(!confirm("删除这张图？它的观测和关联记录会一起清掉。")) return;
+  try{ await api("/api/media/" + mediaId, {method: "DELETE"}); }
+  catch(err){ alert(err.message); return; }
+  await loadHistory();
+  await loadSessions();
+});
+
+$("#new").addEventListener("click", newChat);
+$("#send").addEventListener("click", send);
+$("#text").addEventListener("keydown", e => {
+  if(e.key === "Enter" && !e.shiftKey){ e.preventDefault(); send(); }
+});
+
+loadMode();
+loadSessions();
+loadHistory();
+$("#text").focus();
+</script>
+</body>
+</html>

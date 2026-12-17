@@ -1,0 +1,19 @@
+# 秘密：绝不要提交
+.env
+idmem/.env
+
+# 运行数据 / 模型 / 下载的评测集（体积大，可重新生成或下载）
+data/
+idmem/data/
+idmem/models/
+
+# Python 编译产物
+__pycache__/
+*.pyc
+
+# 工具残留（不是项目内容）
+.github/modernize/
+
+# 运行日志 / 本地临时
+*.log
+*.part

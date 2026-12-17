@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "idmem"
+version = "0.5.0"
+description = "身份归档内核：让「谁」成为系统里的一等公民"
+requires-python = ">=3.11"
+dependencies = [
+    "starlette>=0.37",
+    "uvicorn>=0.30",
+    "pillow>=10",
+    "numpy>=1.26",
+    "opencv-python-headless>=4.9,<5",
+]
+
+[tool.setuptools.packages.find]
+include = ["idmem*"]
+
+[tool.setuptools.package-data]
+idmem = ["web/*"]
